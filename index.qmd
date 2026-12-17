@@ -1,0 +1,443 @@
+---
+title: "Attack or defence?"
+subtitle: "Premier League points and goals across five seasons, 2021/22 to 2025/26"
+format:
+  html:
+    theme: cosmo
+    css: style.css
+    embed-resources: true
+    code-fold: true
+    code-summary: "Show R code"
+    fig-align: center
+    fig-width: 8
+    fig-height: 4.8
+    fig-dpi: 160
+    fig-format: png
+    toc: true
+    toc-depth: 3
+    toc-title: "In this report"
+    toc-location: right
+execute:
+  message: false
+editor: source
+---
+
+As a Manchester United fan, I was surprised to find that Manchester United and Crystal Palace both scored **57 goals** and conceded **58** in the 2023/24 Premier League season. Yet United finished **11 points ahead** of Palace. United earned 60 points and Palace earned 49.
+
+This made me wonder how much we can learn about a team’s performance from its goals alone. Are points more closely linked to how many goals a team scores or how few it concedes?
+
+I looked at five Premier League seasons to find out. My [**final visualisation (Figure 3)**](#final-chart) compares attack and defence in each season. In [Figure 4](#united), I return to United and Palace to see where those 11 points came from.
+
+## Data Origins
+
+I used the full-time scores from all 1,900 Premier League matches between 2021/22 and 2025/26. Each season had 20 clubs. Across the five seasons, 27 different clubs took part.
+
+[OpenFootball](https://github.com/openfootball/england) publishes these results as public-domain data. The files list the teams and scores, but they do not say who recorded each result.
+
+The project includes [five source files](#sources) in `data/raw/`. The first three are JSON files and the last two are plain text files. I used a single file, `data/matches.csv`, with the same five columns for every season. The optional script `R/check_sources.R` reads the original files and checks that every match agrees with the CSV.
+
+### Codebook
+
+| Column | What it records |
+|:--|:--|
+| `season` | The league season. For example, 2023/24 began in 2023. |
+| `home`, `away` | The clubs playing at home and away, using the names in the source. |
+| `home_goals`, `away_goals` | Each side’s goals at full time. Zero means the team did not score. |
+
+**The first five matches before cleaning** are shown below. Each row is one match.
+
+```{r}
+#| label: import-matches
+suppressPackageStartupMessages(library(tidyverse))
+
+raw_matches <- read_csv("data/matches.csv", show_col_types = FALSE)
+knitr::kable(head(raw_matches, 5),
+             col.names = c("Season", "Home", "Away", "Home goals", "Away goals"))
+```
+
+## Research Questions
+
+**Are Premier League points more closely linked to goals scored or goals conceded?**
+
+I used goals scored as a measure of attack and goals conceded as a measure of defence. A good attack scores more goals. A good defence lets in fewer.
+
+I also wanted to know whether the answer changed from season to season, and why United and Palace earned different points from the same goal totals.
+
+## Data Preparation
+
+Some club names changed between files. For example, “Arsenal FC” and “Arsenal” refer to the same team. I removed “FC” from the end of club names and shortened “AFC Bournemouth” to “Bournemouth”.
+
+I checked for missing values and duplicate matches. I also checked that each season had 380 matches and that the goal counts were whole numbers with no negative values. I kept high scores because those games count towards the league table just like any other match.
+
+```{r}
+#| label: clean-and-check
+clean_club <- function(name) {
+  name <- sub(" FC$", "", name)
+  sub("^AFC Bournemouth$", "Bournemouth", name)
+}
+
+matches <- raw_matches |>
+  mutate(home = clean_club(home), away = clean_club(away))
+
+# Each pairing occurs once at each ground. Goal counts must be whole numbers.
+goals <- c(matches$home_goals, matches$away_goals)
+stopifnot(
+  nrow(matches) == 1900, !anyNA(matches),
+  all(table(matches$season) == 380),
+  nrow(distinct(matches, season, home, away)) == nrow(matches),
+  all(matches$home != matches$away),
+  all(goals >= 0), all(goals == floor(goals))
+)
+```
+
+Teams scored between `r min(goals)` and `r max(goals)` goals per match. I recorded each match twice, once for each team. For example, in a 2–0 home win, the home team scored two goals and the away team conceded two.
+
+This gave me 3,800 rows. I grouped them by club and season to add up each team’s results over 38 matches. A win was worth three points, a draw one and a loss none.
+
+```{r}
+#| label: team-totals
+home_games <- matches |>
+  select(season, club = home, scored = home_goals, conceded = away_goals)
+
+# The away club sees the same score in reverse.
+away_games <- matches |>
+  select(season, club = away, scored = away_goals, conceded = home_goals)
+
+games <- bind_rows(home_games, away_games) |>
+  mutate(margin = scored - conceded)
+
+teams <- games |>
+  group_by(season, club) |>
+  summarise(
+    played = n(),
+    goals_for = sum(scored),
+    goals_against = sum(conceded),
+    wins = sum(margin > 0),
+    draws = sum(margin == 0),
+    losses = sum(margin < 0),
+    narrow = sum(margin == 1),
+    wide = sum(margin >= 2),
+    .groups = "drop"
+  ) |>
+  mutate(points = 3 * wins + draws)
+
+# Check the schedule, the outcome counts and the goal totals.
+checks <- teams |>
+  group_by(season) |>
+  summarise(clubs = n(), gf = sum(goals_for), ga = sum(goals_against))
+
+stopifnot(
+  nrow(checks) == 5, all(checks$clubs == 20),
+  n_distinct(teams$club) == 27, all(teams$points >= 0 & teams$points <= 114),
+  all(teams$played == 38), all(checks$gf == checks$ga),
+  all(teams$wins + teams$draws + teams$losses == 38),
+  all(teams$narrow + teams$wide == teams$wins)
+)
+```
+
+**The first five rows after grouping** are shown below. Each row now covers one club for one season. There are 100 rows in total because each of the five seasons had 20 teams.
+
+```{r}
+#| label: show-team-totals
+teams |>
+  select(season, club, played, goals_for, goals_against, wins, draws, losses, points) |>
+  head(5) |>
+  knitr::kable(col.names = c("Season", "Club", "Played", "Scored", "Conceded",
+                             "Wins", "Draws", "Losses", "Points"))
+```
+
+I used the points each team earned from its match results. In the summary, I check whether the [points deductions in 2023/24](https://www.rsssf.org/tablese/eng2024.html) change the overall result.
+
+## Visualisations
+
+### Exploratory figures 1 and 2 · Goals and points
+
+I started with two scatter plots. They show how far apart teams can finish even when they score or concede the same number of goals. I used the same scales in both plots to make them easy to compare.
+
+Each point shows one club in one season. Some points overlap. The triangle marks Manchester United and the square marks Crystal Palace in 2023/24.
+
+```{r}
+#| label: chart-settings
+dir.create("figures", showWarnings = FALSE)
+
+# Use the same axes and club symbols in the first two figures.
+clubs <- c("Manchester United", "Crystal Palace")
+pair <- teams |>
+  filter(season == "2023/24", club %in% clubs) |>
+  arrange(desc(points))
+
+r_for <- cor(teams$goals_for, teams$points)
+r_against <- cor(teams$goals_against, teams$points)
+gap <- abs(r_for) - abs(r_against)
+
+attack_colour <- "#00736E"
+defence_colour <- "#BA580D"
+ink <- "#152F43"
+
+chart_theme <- theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.minor = element_blank(),
+    panel.grid.major = element_line(colour = "#DEE7E9"),
+    plot.title = element_text(face = "bold", colour = ink, size = 16),
+    plot.subtitle = element_text(colour = "#415969", size = 11),
+    plot.caption = element_text(colour = "#506474", size = 9),
+    plot.title.position = "plot",
+    plot.caption.position = "plot",
+    axis.text = element_text(colour = ink),
+    legend.position = "bottom",
+    legend.title = element_text(face = "bold"),
+    plot.margin = margin(12, 12, 8, 12)
+  )
+
+goal_plot <- function(data, colour, title, axis_label, correlation) {
+  marked <- data |>
+    filter(season == "2023/24", club %in% clubs)
+
+  ggplot(data, aes(x = goals, y = points)) +
+    geom_point(colour = colour, alpha = 0.66, size = 2.6) +
+    geom_point(data = marked, aes(shape = club, fill = club),
+               colour = "white", stroke = 0.9, size = 5) +
+    scale_shape_manual(values = c("Manchester United" = 24,
+                                  "Crystal Palace" = 22)) +
+    scale_fill_manual(values = c("Manchester United" = "#BB2649",
+                                 "Crystal Palace" = "#322E80")) +
+    scale_x_continuous(limits = c(15, 110), breaks = seq(20, 100, 20)) +
+    scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 20)) +
+    labs(title = title, x = axis_label, y = "Points earned",
+         subtitle = sprintf("Premier League, 2021/22 to 2025/26    |    Pearson's r = %.3f", correlation),
+         fill = "2023/24", shape = "2023/24",
+         caption = "OpenFootball   /   100 club seasons   /   Points before deductions") +
+    chart_theme
+}
+```
+
+```{r}
+#| label: scoring
+#| fig-alt: "A rising cloud of points. At 57 goals scored, Manchester United earned 60 points and Crystal Palace 49 in 2023/24."
+fig1 <- goal_plot(
+  mutate(teams, goals = goals_for), attack_colour,
+  "1   Teams that scored more tended to earn more points",
+  "Goals scored in 38 matches", r_for
+)
+ggsave("figures/01-scoring.png", plot = fig1,
+       width = 8, height = 4.8, dpi = 240, bg = "white")
+fig1
+```
+
+Teams that scored more goals usually earned more points. At 57 goals, United and Palace sit directly above one another. The distance between them shows the 11-point gap.
+
+Could United’s defence explain the difference? Figure 2 shows how many goals each team conceded.
+
+```{r}
+#| label: conceding
+#| fig-alt: "A downward pattern. Manchester United and Crystal Palace both conceded 58, leaving the same 11-point gap as in the first plot."
+fig2 <- goal_plot(
+  mutate(teams, goals = goals_against), defence_colour,
+  "2   Conceding more goals was linked to fewer points",
+  "Goals conceded in 38 matches", r_against
+)
+ggsave("figures/02-conceding.png", plot = fig2,
+       width = 8, height = 4.8, dpi = 240, bg = "white")
+fig2
+```
+
+Teams that conceded more goals usually earned fewer points. Yet United and Palace line up again. They both conceded 58 goals. Neither total explains those 11 points.
+
+Across all 100 club records, Pearson’s correlation (*r*) was **`r round(r_for, 3)`** for goals scored and **`r round(r_against, 3)`** for goals conceded. The minus sign means that as goals conceded went up, points tended to go down.
+
+To compare the strength of the two links, I used the size of each correlation and ignored its sign. The gap was **`r round(gap, 3)`** in favour of goals scored. Did that pattern hold in every season?
+
+### Final visualisation · Figure 3 {#final-chart}
+
+**Goals scored had a stronger link with points in four of the five seasons.**
+
+**How to read the chart.** I calculated both correlations for the same 20 clubs in each season. Putting the two values side by side makes the gap easier to judge than comparing the slopes of two scatter plots. The point further to the right shows the stronger link. A shorter line means the two values are closer.
+
+Circles show goals scored and triangles show goals conceded. The shapes help readers tell them apart even without colour. The absolute value of *r* can range from 0 to 1. I zoomed in to 0.80–0.98 and labelled each point so readers can see the size of each gap.
+
+```{r}
+#| label: compare-seasons
+#| fig-height: 5.0
+#| fig-alt: "Goals scored have a stronger absolute correlation in four seasons. Goals conceded lead in 2024/25. The closest pair is 2025/26."
+seasons <- teams |>
+  group_by(season) |>
+  summarise(scored = abs(cor(goals_for, points)),
+            conceded = abs(cor(goals_against, points)),
+            .groups = "drop") |>
+  mutate(gap = scored - conceded,
+         season = factor(season, levels = rev(season)))
+
+# Check that the chosen zoom includes every point.
+stopifnot(all(c(seasons$scored, seasons$conceded) >= 0.80),
+          all(c(seasons$scored, seasons$conceded) <= 0.98))
+
+dots <- seasons |>
+  pivot_longer(c(scored, conceded), names_to = "measure", values_to = "strength")
+
+# Put short notes in the empty space to the left of the final two pairs.
+notes <- seasons |>
+  filter(season %in% c("2024/25", "2025/26")) |>
+  mutate(note = if_else(gap < 0,
+                        sprintf("Defence ahead by %.3f", abs(gap)),
+                        sprintf("Closest gap (%.3f)", abs(gap))))
+
+# Put the values outside each pair so even the closest labels stay apart.
+fig3 <- ggplot(seasons, aes(y = season)) +
+  geom_text(data = notes, aes(x = 0.802, label = note),
+            hjust = 0, size = 3.3, fontface = "bold", colour = ink) +
+  geom_segment(aes(x = scored, xend = conceded, yend = season),
+               colour = "#96AAB2", linewidth = 1.2) +
+  geom_point(data = dots, aes(x = strength, colour = measure, shape = measure),
+             size = 3.6) +
+  geom_text(aes(x = pmin(scored, conceded) - 0.005,
+                label = sprintf("%.3f", pmin(scored, conceded))),
+            hjust = 1, size = 3.5, colour = ink) +
+  geom_text(aes(x = pmax(scored, conceded) + 0.005,
+                label = sprintf("%.3f", pmax(scored, conceded))),
+            hjust = 0, size = 3.5, colour = ink) +
+  scale_colour_manual(values = c(scored = attack_colour, conceded = defence_colour),
+                      breaks = c("scored", "conceded"),
+                      labels = c("Goals scored", "Goals conceded")) +
+  scale_shape_manual(values = c(scored = 16, conceded = 17),
+                     breaks = c("scored", "conceded"),
+                     labels = c("Goals scored", "Goals conceded")) +
+  scale_x_continuous(limits = c(0.80, 0.98), breaks = seq(0.80, 0.98, 0.03)) +
+  labs(title = "Goals scored had the stronger link in four seasons",
+       subtitle = "Final visualisation  |  Figure 3     Premier League points, 2021/22 to 2025/26",
+       x = "Strength of correlation with points (absolute r)", y = NULL,
+       colour = NULL, shape = NULL,
+       caption = "OpenFootball   /   20 clubs per season   /   Horizontal axis from 0.80 to 0.98") +
+  chart_theme +
+  theme(panel.grid.major.y = element_blank())
+ggsave("figures/03-seasons.png", plot = fig3,
+       width = 8, height = 5.0, dpi = 240, bg = "white")
+fig3
+```
+
+The largest gap was in 2021/22, when goals scored led by 0.065. **2024/25 was the exception.** Goals conceded had a stronger link with points by 0.016. In 2025/26, goals scored led by just 0.008. I calculated these differences before rounding the numbers in the chart.
+
+**Could one club change the result?** The gap in 2025/26 was so small that I tried leaving out one club at a time. I repeated the comparison 20 times. Each time, I kept the full 38-match records of the other 19 clubs.
+
+```{r}
+#| label: closest-season-check
+last_season <- teams |> filter(season == "2025/26")
+clubs_omitted <- character(0)
+
+for (club_name in last_season$club) {
+  others <- last_season |> filter(club != club_name)
+  attack_r <- abs(cor(others$goals_for, others$points))
+  defence_r <- abs(cor(others$goals_against, others$points))
+  if (defence_r > attack_r) {
+    clubs_omitted <- c(clubs_omitted, club_name)
+  }
+}
+```
+
+Goals conceded had the stronger link in **`r length(clubs_omitted)` of the 20 checks**. This happened when I left out one of the following clubs (`r paste(clubs_omitted, collapse = ", ")`). Even a single club could change the result that season. Figure 3 includes all 20 clubs.
+
+### Figure 4 · United’s extra 11 points {#united}
+
+How did United finish 11 points ahead of Palace? A 5–0 win earns the same three points as a 1–0 win. To understand the gap, I looked at the results of individual matches.
+
+Each bar shows a team’s total points. The three sections show how many points came from one-goal wins, bigger wins and draws. A loss earns no points.
+
+```{r}
+#| label: points-breakdown
+#| fig-height: 3.7
+#| fig-alt: "United earned 39 points from one-goal wins, 15 from bigger wins and 6 from draws. Palace earned 15, 24 and 10 respectively."
+breakdown <- pair |>
+  transmute(club, narrow = 3 * narrow, wide = 3 * wide, draw = draws) |>
+  pivot_longer(c(narrow, wide, draw), names_to = "result", values_to = "earned") |>
+  mutate(result = factor(result, levels = c("narrow", "wide", "draw"))) |>
+  arrange(club, result) |>
+  group_by(club) |>
+  mutate(centre = cumsum(earned) - earned / 2) |>
+  ungroup()
+
+stopifnot(nrow(pair) == 2, all(pair$goals_for == 57), all(pair$goals_against == 58))
+stopifnot(all(3 * pair$narrow + 3 * pair$wide + pair$draws == pair$points))
+
+# Stack in legend order and centre the value in each section.
+fig4 <- ggplot(breakdown, aes(x = earned, y = club, fill = result)) +
+  geom_col(position = position_stack(reverse = TRUE), width = 0.55) +
+  geom_text(aes(x = centre, label = earned), colour = "white",
+            fontface = "bold", size = 4) +
+  geom_text(data = pair, aes(x = points + 1.1, y = club, label = paste(points, "pts")),
+            inherit.aes = FALSE, hjust = 0, colour = ink, fontface = "bold") +
+  scale_fill_manual(values = c(narrow = "#174C68", wide = "#497378", draw = "#834B75"),
+                    labels = c("One-goal wins", "Wins by 2+ goals", "Draws")) +
+  scale_x_continuous(limits = c(0, 72), breaks = seq(0, 60, 10), expand = c(0, 0)) +
+  labs(title = "4   United earned 24 more points from one-goal wins",
+       subtitle = "Premier League, 2023/24. Both clubs scored 57 and conceded 58.",
+       x = "Points earned", y = NULL, fill = NULL,
+       caption = "OpenFootball   /   Each bar shows the points earned in 38 matches") +
+  chart_theme +
+  theme(panel.grid.major.y = element_blank())
+ggsave("figures/04-match-points.png", plot = fig4,
+       width = 8, height = 3.7, dpi = 240, bg = "white")
+fig4
+```
+
+United won **13 games by one goal**. Palace won **five**. Those eight extra wins gave United 24 more points from close games.
+
+Palace made up some of that gap. They earned nine more points from wins by two or more goals and four more from draws. That leaves **24 − 9 − 4 = 11 points**, exactly the gap we started with.
+
+## Summary
+
+Over these five seasons, goals scored had a slightly stronger link with points overall. What surprised me was how close the two measures could be. In 2025/26, the gap was only 0.008. I learnt why it helps to show the size of a difference as well as which side came out ahead.
+
+As a United fan, I also found an answer to my first question. The season totals hid the fact that United won eight more games by a single goal than Palace did.
+
+```{r}
+#| label: deductions
+# The RSSSF table records two sanctions in 2023/24.
+adjusted <- teams |>
+  mutate(table_points = case_when(
+    season == "2023/24" & club == "Everton" ~ points - 8,
+    season == "2023/24" & club == "Nottingham Forest" ~ points - 4,
+    TRUE ~ points
+  ))
+
+adjusted_for <- cor(adjusted$goals_for, adjusted$table_points)
+adjusted_against <- cor(adjusted$goals_against, adjusted$table_points)
+```
+
+**Did points deductions matter?** In 2023/24, the Premier League deducted eight points from Everton and four from Nottingham Forest. When I included those deductions, the overall correlations were `r round(adjusted_for, 3)` for goals scored and `r round(adjusted_against, 3)` for goals conceded. The conclusion stayed the same.
+
+**What can these results tell us?** Strong teams often score more and concede fewer goals. Both figures come from the same games that decide the points. This makes it hard to tell how much each part of the team contributes. Clubs that stayed in the league also appear more often in the data than clubs that went down.
+
+The results alone cannot tell United whether signing a striker or a defender would earn them more points.
+
+**What would I do next?** I would use match dates to split each season in half. I could then check whether goals scored or goals conceded in the first 19 games were a better guide to the points a team earned in the last 19.
+
+## AI Declaration
+
+I used AI to explore possible project topics and discuss my ideas about attack and defence in football. These discussions helped me refine my research question. I also used ChatGPT for troubleshooting in RStudio and Quarto.
+
+Example 1 – Brainstorming I’m interested in whether attack or defence is more important in football. Do you think comparing goals scored and goals conceded with league points would be a good way to explore this question? What limitations should I consider?
+
+Example 2 – Troubleshooting My Quarto document is not rendering correctly in RStudio. Can you help me identify the problem and explain how to fix it?
+
+## Sources and software {#sources}
+
+OpenFootball provides the results in [JSON files](https://github.com/openfootball/football.json) and [plain text files](https://github.com/openfootball/england). The match records were first accessed on 13 December 2026. The project copies were saved on 16 December 2026. The wins, draws, losses and goal totals for each club in each season were checked against the Rec.Sport.Soccer Statistics Foundation (RSSSF) tables below.
+
+| Season | Match results | Season totals checked against |
+|:--|:--|:--|
+| 2021/22 | [OpenFootball](https://raw.githubusercontent.com/openfootball/football.json/master/2021-22/en.1.json) | [RSSSF](https://www.rsssf.org/tablese/eng2022.html) |
+| 2022/23 | [OpenFootball](https://raw.githubusercontent.com/openfootball/football.json/master/2022-23/en.1.json) | [RSSSF](https://www.rsssf.org/tablese/eng2023.html) |
+| 2023/24 | [OpenFootball](https://raw.githubusercontent.com/openfootball/football.json/master/2023-24/en.1.json) | [RSSSF](https://www.rsssf.org/tablese/eng2024.html) |
+| 2024/25 | [OpenFootball](https://raw.githubusercontent.com/openfootball/england/master/2024-25/1-premierleague.txt) | [RSSSF](https://www.rsssf.org/tablese/eng2025.html) |
+| 2025/26 | [OpenFootball](https://raw.githubusercontent.com/openfootball/england/master/2025-26/1-premierleague.txt) | [RSSSF](https://www.rsssf.org/tablese/eng2026.html) |
+
+
+<details>
+<summary>R and package versions for this render</summary>
+
+```{r}
+#| label: versions
+#| echo: false
+sessionInfo()
+```
+
+</details>

@@ -1,0 +1,17 @@
+body {color: #152f43; font-size: 1.06rem; line-height: 1.65;}
+#title-block-header {border-top: .4rem solid #00736e; padding-top: 1.25rem;}
+h1.title, h2 {font-family: Georgia, serif; letter-spacing: -.025em; font-weight: bold;}
+h1.title {font-size: clamp(2.4rem, 6vw, 3.9rem);}
+.subtitle {color: #36556a; line-height: 1.4;}
+h2 {margin-top: 2rem; font-size: 1.7rem; padding-bottom: .45rem;}
+a, summary {color: #00605c;}
+details {margin: .6rem 0; font-size: .88rem;}
+.cell-output-display {margin: 1.15rem 0;}
+table {font-size: .91rem;}
+thead {background: #ebf5f4;}
+@media (max-width: 570px) {body {font-size: 1rem;} table {font-size: .79rem;}}
+
+h3 {font-size: 1.21rem; color: #244c60; margin-top: 1.5rem;}
+h3#final-chart, section#final-chart > h3 {font-weight: 700; color: #00605c; border-left: 4px solid #00736e; padding-left: .7rem;}
+.cell-output-display {overflow-x: auto;}
+td, th {font-variant-numeric: tabular-nums;}
