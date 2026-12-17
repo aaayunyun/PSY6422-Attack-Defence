@@ -412,11 +412,19 @@ The results alone cannot tell United whether signing a striker or a defender wou
 
 ## AI Declaration
 
-I used AI to explore possible project topics and discuss my ideas about attack and defence in football. These discussions helped me refine my research question. I also used ChatGPT for troubleshooting in RStudio and Quarto.
+I used AI to explore possible project topics and discuss my ideas about attack and defence in football. These discussions helped me refine my research question. I used AI to learn how to convert files in different formats into a single CSV file. I also used AI to troubleshoot issues in RStudio and Quarto.
 
-Example 1 – Brainstorming I’m interested in whether attack or defence is more important in football. Do you think comparing goals scored and goals conceded with league points would be a good way to explore this question? What limitations should I consider?
+**Example 1 – Brainstorming**
 
-Example 2 – Troubleshooting My Quarto document is not rendering correctly in RStudio. Can you help me identify the problem and explain how to fix it?
+I’m interested in whether attack or defence is more important in football. Do you think comparing goals scored and goals conceded with league points would be a good way to explore this question? What limitations should I consider?
+
+**Example 2 – Troubleshooting**
+
+My Quarto document is not rendering correctly in RStudio. Can you help me identify the problem and explain how to fix it?
+
+**Example 3 – Learning Data Preparation**
+
+I have football match data in both JSON and TXT formats. Could you show me step by step how to combine the data from these files into a single CSV file?
 
 ## Sources and software {#sources}
 
